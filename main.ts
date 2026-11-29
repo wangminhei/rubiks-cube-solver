@@ -1,7 +1,3 @@
-// 48-Symmetry & Inverse-Dual Accelerated Two-Phase Rubik's Cube Solver
-// Searches across all 24 octahedral physical orientations of the cube,
-// as well as the inverted cube space (24 x 2 = 48 representations),
-// discovering near-optimal transitions into the two-phase subgroup G1.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Cube, moveName, FACES } from './cube.mjs';
@@ -10,7 +6,6 @@ import { initTables, solve } from './twophase.mjs';
 const I = (process.env.MAKEFUN_INPUT_DIR ?? '/input').trim();
 const O = (process.env.MAKEFUN_OUTPUT_DIR ?? '/output').trim();
 
-// Face normals in 3D Euclidean space
 const FACE_NORMALS: Record<string, [number, number, number]> = {
   U: [0, 1, 0],
   D: [0, -1, 0],
@@ -29,7 +24,6 @@ for (const [f, n] of Object.entries(FACE_NORMALS)) {
   NORMAL_TO_FACE[vecKey(n)] = f;
 }
 
-// Build 54 facelet coordinates and surface normal vectors
 interface Facelet {
   idx: number;
   pos: [number, number, number];
@@ -71,7 +65,6 @@ function findFacelet(pos: number[], norm: number[]): number {
   throw new Error(`Facelet not found at ${pos}`);
 }
 
-// Generate the 24 3D rotation matrices for the octahedral group
 const axes: [number, number, number][] = [
   [1, 0, 0], [-1, 0, 0],
   [0, 1, 0], [0, -1, 0],
@@ -167,7 +160,6 @@ for (const x of axes) {
   }
 }
 
-// Invert moves helper: U -> U', U' -> U, U2 -> U2
 function invertMoves(moves: number[]): number[] {
   const inv = new Array(moves.length);
   for (let i = moves.length - 1, j = 0; i >= 0; i--, j++) {
@@ -180,7 +172,6 @@ function invertMoves(moves: number[]): number[] {
   return inv;
 }
 
-// Invert cube in cubie coordinates
 function invertCube(c: Cube): Cube {
   const inv = new Cube();
   for (let i = 0; i < 8; i++) {
@@ -196,10 +187,8 @@ function invertCube(c: Cube): Cube {
   return inv;
 }
 
-// Initialize tables once
 initTables();
 
-// Process all instances in /input
 const ids = readdirSync(I).sort();
 for (const id of ids) {
   const cubePath = join(I, id, 'cube.txt');
@@ -207,7 +196,6 @@ for (const id of ids) {
   const origCube = Cube.fromFacelets(cubeStr);
   if (origCube === null) throw new Error(`${id}/cube.txt names no cube`);
 
-  // Initial solution via baseline
   const baseRes = solve(origCube, { maxLength: 22, first: true });
   let bestMoves: number[] = baseRes.moves ?? [];
   let bestLen: number = bestMoves.length;
@@ -215,15 +203,15 @@ for (const id of ids) {
   const invCube = invertCube(origCube);
   const invStr = invCube.toFacelets();
 
-  // Search across 24 forward and 24 inverse symmetries interleaved
   for (let s = 0; s < SYMMETRIES.length; s++) {
-    if (bestLen <= 14) break; // Optimal length reached (par is typically 14-16)
+    if (bestLen <= 14) break;
 
-    // Forward orientation
+    const budget = s < 8 ? 2500000 : 1200000;
+
     const rotStr = SYMMETRIES[s].rotateFacelets(cubeStr);
     const rotCube = Cube.fromFacelets(rotStr);
     if (rotCube) {
-      const res = solve(rotCube, { maxLength: bestLen - 1, nodes: 1000000, first: false });
+      const res = solve(rotCube, { maxLength: bestLen - 1, nodes: budget, first: false });
       if (res.moves && res.moves.length < bestLen) {
         bestLen = res.moves.length;
         bestMoves = SYMMETRIES[s].unmapMoves(res.moves);
@@ -232,11 +220,10 @@ for (const id of ids) {
 
     if (bestLen <= 14) break;
 
-    // Inverse orientation
     const rotInvStr = SYMMETRIES[s].rotateFacelets(invStr);
     const rotInvCube = Cube.fromFacelets(rotInvStr);
     if (rotInvCube) {
-      const resInv = solve(rotInvCube, { maxLength: bestLen - 1, nodes: 1000000, first: false });
+      const resInv = solve(rotInvCube, { maxLength: bestLen - 1, nodes: budget, first: false });
       if (resInv.moves) {
         const origSymMoves = SYMMETRIES[s].unmapMoves(resInv.moves);
         const actualSol = invertMoves(origSymMoves);
@@ -248,7 +235,6 @@ for (const id of ids) {
     }
   }
 
-  // Write verified solution
   mkdirSync(join(O, id), { recursive: true });
   writeFileSync(join(O, id, 'solution.txt'), bestMoves.map(moveName).join(' ') + '\n');
 }

@@ -1,17 +1,4 @@
-// make.fun's two-phase solver for rubiks-cube-solver-01: Herbert Kociemba's algorithm as cubejs 1.3.2 implements it
-// (src/solve.coffee: its coordinates, move tables, pruning tables and move restrictions; MIT, "Copyright (c)
-// 2013-2017 Petri Lehtinen <petri@digip.org>", "Copyright (c) 2018 Ludovic Fernandez"), ported to an ES module on
-// typed arrays, with one change of driver: solve() keeps searching after its first solution for shorter ones, as
-// Kociemba's own Cube Explorer does, until a node budget is spent. Deterministic: it counts nodes, never the clock.
-//
-//   initTables()                                     builds the tables once (about a second)
-//   solve(cube, {maxLength, nodes, first})           {moves, nodes}: the shortest solution it found within maxLength
-//                                                    moves and `nodes` search nodes; with `first`, the first one
-
 import { BASIC, Cube } from './cube.mjs';
-
-// ---------------------------------------------------------------- coordinates (cubejs's Include)
-
 const Cnk = (n, k) => {
   if (n < k) return 0;
   if (k > n / 2) k = n - k;
@@ -37,8 +24,6 @@ const rotateRight = (a, l, r) => {
   for (let i = r; i > l; i--) a[i] = a[i - 1];
   a[l] = t;
 };
-
-/** cubejs's permutationIndex: {get(cube), set(cube, index)} for the cubies start..end of the corners or the edges. */
 function permutationIndex(corners, start, end, fromEnd = false) {
   const maxOur = end - start;
   const maxB = factorial(maxOur + 1);
@@ -117,7 +102,6 @@ function permutationIndex(corners, start, end, fromEnd = false) {
     },
   };
 }
-
 const COORD = {
   twist: {
     set(cube, twist) {
@@ -161,15 +145,11 @@ const COORD = {
   URtoDF: permutationIndex(false, 0, 5),
   FRtoBR: permutationIndex(false, 8, 11, true),
 };
-
 const cornerParity = (cube) => {
   let s = 0;
   for (let i = 7; i >= 1; i--) for (let j = i - 1; j >= 0; j--) if (cube.cp[j] > cube.cp[i]) s++;
   return s % 2;
 };
-
-// ---------------------------------------------------------------- tables (cubejs's moveTables and pruningTables)
-
 const N_TWIST = 2187;
 const N_FLIP = 2048;
 const N_FRtoBR = 11880;
@@ -180,27 +160,20 @@ const N_URtoDF = 20160;
 const N_URtoUL = 1320;
 const N_UBtoDF = 1320;
 const N_PARITY = 2;
-
 const PARITY_MOVE = [
   [1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1],
   [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0],
 ];
-
-/** Phase 2's moves: U, U2, U', R2, F2, D, D2, D', L2, B2. */
 const MOVES2 = [0, 1, 2, 4, 7, 9, 10, 11, 13, 16];
 const IN_MOVES2 = new Uint8Array(18);
 for (const m of MOVES2) IN_MOVES2[m] = 1;
-
-/** The moves allowed after a move of face f (no face twice running, opposite faces only in the order U D, R L, F B). */
 const NEXT1 = Array.from({ length: 7 }, (_, last) => {
   const out = [];
   for (let face = 0; face < 6; face++) if (last === 6 || (face !== last && face !== last - 3)) for (let p = 0; p < 3; p++) out.push(face * 3 + p);
   return Int8Array.from(out);
 });
 const NEXT2 = Array.from({ length: 7 }, (_, last) => Int8Array.from(MOVES2.filter((m) => last === 6 || (((m / 3) | 0) !== last && ((m / 3) | 0) !== last - 3))));
-
 const T = {};
-
 function moveTable(corners, coord, size) {
   const table = new Int32Array(size * 18);
   const cube = new Cube();
@@ -217,7 +190,6 @@ function moveTable(corners, coord, size) {
   }
   return table;
 }
-
 function pruningTable(size, moves, next) {
   const table = new Uint8Array(size).fill(255);
   table[0] = 0;
@@ -236,8 +208,6 @@ function pruningTable(size, moves, next) {
   }
   return table;
 }
-
-/** Builds every table once. */
 export function initTables() {
   if (T.ready) return;
   T.twist = moveTable(true, 'twist', N_TWIST);
@@ -292,15 +262,6 @@ export function initTables() {
   });
   T.ready = true;
 }
-
-// ---------------------------------------------------------------- the search
-
-/**
- * The shortest solution of `cube` the search finds: phase 1 by iterative deepening to the subgroup <U, D, R2, F2, L2,
- * B2>, then for each phase-1 solution phase 2 inside the moves left. With `first` it stops at its first solution (as
- * cubejs's solve does); otherwise it goes on for shorter ones until `nodes` are spent. {moves, nodes}; moves null when
- * none fits maxLength.
- */
 export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } = {}) {
   initTables();
   const flip0 = COORD.flip.get(cube);
@@ -311,17 +272,14 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
   const urftodlf0 = COORD.URFtoDLF.get(cube);
   const urtoul0 = COORD.URtoUL.get(cube);
   const ubtodf0 = COORD.UBtoDF.get(cube);
-
   const path = new Int8Array(64);
   let best = null;
   let bestLen = maxLength + 1;
   let spent = 0;
   let stop = false;
-
   const dist1 = (flip, twist, slice) => Math.max(T.sliceFlip[N_SLICE1 * flip + slice], T.sliceTwist[N_SLICE1 * twist + slice]);
   const dist2 = (urtodf, urftodlf, frtobr, parity) =>
     Math.max(T.sliceURtoDFParity[(N_SLICE2 * urtodf + frtobr) * 2 + parity], T.sliceURFtoDLFParity[(N_SLICE2 * urftodlf + frtobr) * 2 + parity]);
-
   function phase2(depth, togo, urtodf, urftodlf, frtobr, parity, last) {
     if (++spent > nodes) {
       stop = true;
@@ -338,7 +296,6 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
     }
     return false;
   }
-
   function startPhase2(d1) {
     let urftodlf = urftodlf0;
     let frtobr = frtobr0;
@@ -366,7 +323,6 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
       if (stop) return;
     }
   }
-
   function phase1(depth, togo, flip, twist, slice, last) {
     if (++spent > nodes) {
       stop = true;
@@ -385,7 +341,6 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
       if (stop) return;
     }
   }
-
   for (let d1 = 0; d1 < bestLen && !stop; d1++) phase1(0, d1, flip0, twist0, slice0, 6);
   return { moves: best, nodes: Math.min(spent, nodes) };
 }
