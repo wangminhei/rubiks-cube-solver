@@ -1,6 +1,7 @@
-// 24-Symmetry Enhanced Two-Phase Rubik's Cube Solver
+// 48-Symmetry & Inverse-Dual Accelerated Two-Phase Rubik's Cube Solver
 // Searches across all 24 octahedral physical orientations of the cube,
-// finding the shortest transition into the two-phase subgroup G1.
+// as well as the inverted cube space (24 x 2 = 48 representations),
+// discovering near-optimal transitions into the two-phase subgroup G1.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Cube, moveName, FACES } from './cube.mjs';
@@ -166,6 +167,35 @@ for (const x of axes) {
   }
 }
 
+// Invert moves helper: U -> U', U' -> U, U2 -> U2
+function invertMoves(moves: number[]): number[] {
+  const inv = new Array(moves.length);
+  for (let i = moves.length - 1, j = 0; i >= 0; i--, j++) {
+    const m = moves[i];
+    const face = (m / 3) | 0;
+    const p = m % 3;
+    const invP = p === 0 ? 2 : p === 2 ? 0 : 1;
+    inv[j] = face * 3 + invP;
+  }
+  return inv;
+}
+
+// Invert cube in cubie coordinates
+function invertCube(c: Cube): Cube {
+  const inv = new Cube();
+  for (let i = 0; i < 8; i++) {
+    const p = c.cp[i];
+    inv.cp[p] = i;
+    inv.co[p] = (3 - c.co[i]) % 3;
+  }
+  for (let i = 0; i < 12; i++) {
+    const p = c.ep[i];
+    inv.ep[p] = i;
+    inv.eo[p] = c.eo[i];
+  }
+  return inv;
+}
+
 // Initialize tables once
 initTables();
 
@@ -182,18 +212,39 @@ for (const id of ids) {
   let bestMoves: number[] = baseRes.moves ?? [];
   let bestLen: number = bestMoves.length;
 
-  // Search across all 24 orientations for shorter solutions
+  const invCube = invertCube(origCube);
+  const invStr = invCube.toFacelets();
+
+  // Search across 24 forward and 24 inverse symmetries interleaved
   for (let s = 0; s < SYMMETRIES.length; s++) {
     if (bestLen <= 14) break; // Optimal length reached (par is typically 14-16)
+
+    // Forward orientation
     const rotStr = SYMMETRIES[s].rotateFacelets(cubeStr);
     const rotCube = Cube.fromFacelets(rotStr);
-    if (!rotCube) continue;
+    if (rotCube) {
+      const res = solve(rotCube, { maxLength: bestLen - 1, nodes: 1000000, first: false });
+      if (res.moves && res.moves.length < bestLen) {
+        bestLen = res.moves.length;
+        bestMoves = SYMMETRIES[s].unmapMoves(res.moves);
+      }
+    }
 
-    // Search with deterministic node budget seeking shorter solution
-    const res = solve(rotCube, { maxLength: bestLen - 1, nodes: 250000, first: false });
-    if (res.moves && res.moves.length < bestLen) {
-      bestLen = res.moves.length;
-      bestMoves = SYMMETRIES[s].unmapMoves(res.moves);
+    if (bestLen <= 14) break;
+
+    // Inverse orientation
+    const rotInvStr = SYMMETRIES[s].rotateFacelets(invStr);
+    const rotInvCube = Cube.fromFacelets(rotInvStr);
+    if (rotInvCube) {
+      const resInv = solve(rotInvCube, { maxLength: bestLen - 1, nodes: 1000000, first: false });
+      if (resInv.moves) {
+        const origSymMoves = SYMMETRIES[s].unmapMoves(resInv.moves);
+        const actualSol = invertMoves(origSymMoves);
+        if (actualSol.length < bestLen) {
+          bestLen = actualSol.length;
+          bestMoves = actualSol;
+        }
+      }
     }
   }
 
