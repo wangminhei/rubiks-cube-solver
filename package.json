@@ -1,7 +1,6 @@
 {
   "name": "rubiks-cube-solver",
   "version": "1.0.0",
-  "description": "24-Symmetry Accelerated Two-Phase Rubik's Cube Solver for make.fun",
   "type": "module",
   "main": "main.ts",
   "scripts": {
